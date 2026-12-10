@@ -5,7 +5,7 @@ Should work on medium graphics cards from Nvidia 3060 and upwards.
 
 v0.6 is the latest version. Updating will overwrite your avp2xr.ini file, so back it up if you have some customisations you want to copy.
 
-Short video of v0.2 in action on a Quest 2 here on [YouTube](https://youtu.be/4kNUM0h5kPE). Will update to demonstrate v0.3 soon, but can read the description in the Releases to see changes listed.
+Short video of v0.2 in action on a Quest 2 here on [YouTube](https://youtu.be/4kNUM0h5kPE). Will update to demonstrate newer version soon, but can read the description in the Releases to see changes listed.
 
 ![v0.2 Released](https://github.com/Bassquake/Aliens-Versus-Predator-2-VR/blob/main/captures/thumb_AvP2VR_v0-2.jpg)
 
