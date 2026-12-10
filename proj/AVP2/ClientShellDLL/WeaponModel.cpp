@@ -143,6 +143,8 @@ CWeaponModel::CWeaponModel()
 	m_bUsingAltFireAnis		= LTFALSE;
 	m_bFireKeyDownLastUpdate= LTFALSE;
 	m_bFire					= LTFALSE;
+	m_bSwingRequest			= LTFALSE;
+	m_fNextSwingTime		= 0.0f;
 
 	m_nSelectAni			= INVALID_ANI;
 	m_nDeselectAni			= INVALID_ANI;
@@ -400,6 +402,7 @@ void CWeaponModel::ResetWeaponData()
 	m_hGlassSocket		= INVALID_MODEL_SOCKET;
 
 	m_bFire					= LTFALSE;
+	m_bSwingRequest			= LTFALSE;
 	m_bCanSetLastFire		= DTRUE;
 	m_bWeaponDeselected		= LTFALSE;
 	m_bUsingAltFireAnis		= LTFALSE;
@@ -807,8 +810,12 @@ WeaponState CWeaponModel::UpdateWeaponModel(LTRotation rRot, LTVector vPos, LTBO
 	}
 	else
 	{
+		// A VR swing (with the trigger not held: that plays the fire animation as usual)
+		if(m_bSwingRequest && !bFire)
+			StartSwingAttack();
 		eState = UpdateModelState(bFire);
 	}
+	m_bSwingRequest = LTFALSE;
 
 	// Compute offset for WeaponModel and move the model to the correct position
 	LTVector vU(0,1,0), vR(1,0,0), vF(0,0,1);
@@ -1988,8 +1995,83 @@ WeaponState CWeaponModel::Fire(LTBOOL bUpdateAmmo)
 	}
 
 	m_bFire = LTFALSE;
-	
+
 	return eRet;
+}
+
+
+// ----------------------------------------------------------------------- //
+//
+//	ROUTINE:	CWeaponModel::StartSwingAttack
+//
+//	PURPOSE:	VR swing: the melee weapon's primary attack without its fire animation.
+//				The animation's fire key normally sets m_bFire; this sets it at once, so
+//				UpdateModelState fires and SendFireMsg sends the hit and plays the fire
+//				sound. The animation's other sound keys (WMKS_MISC*) aren't played; if the
+//				barrel has no fire sound its first misc sound stands in.
+//
+// ----------------------------------------------------------------------- //
+
+#define VR_SWING_MIN_INTERVAL	0.35f	// seconds between swing hits, however fast the arm goes
+
+LTBOOL CWeaponModel::StartSwingAttack()
+{
+	if(!m_hObject || !m_pWeapon || !m_pPrimBarrel || m_bFire)
+		return LTFALSE;
+
+	// Only from a weapon at rest: not while selecting, reloading, changing ammo or charging
+	if(m_eState != W_IDLE && m_eState != W_FIRING)
+		return LTFALSE;
+
+	// ...nor during a fire animation (the trigger's)
+	uint32 dwAni = g_pInterface->GetModelAnimation(m_hObject);
+	if(IsFireAni(dwAni) && !(g_pInterface->GetModelPlaybackState(m_hObject) & MS_PLAYDONE))
+		return LTFALSE;
+
+	if(g_pGameClientShell->GetInterfaceMgr()->GetWeaponChooser() &&
+	   g_pGameClientShell->GetInterfaceMgr()->GetWeaponChooser()->IsOpen())
+		return LTFALSE;
+
+	LTFLOAT fNow = g_pInterface->GetTime();
+	if(fNow < m_fNextSwingTime)
+		return LTFALSE;
+	m_fNextSwingTime = fNow + VR_SWING_MIN_INTERVAL;
+
+	// The primary barrel, as the trigger would set it up
+	m_eLastFireType = FT_NORMAL_FIRE;
+	if(m_pBarrel != m_pPrimBarrel)
+	{
+		m_pBarrel = m_pPrimBarrel;
+		CreateFlash();
+	}
+	m_nBarrelId = m_pBarrel->nId;
+	m_pAmmo = g_pWeaponMgr->GetAmmo(m_pBarrel->nAmmoType);
+	if(m_pAmmo)
+	{
+		m_nAmmoId = m_pAmmo->nId;
+		m_eAmmoType = m_pAmmo->eType;
+	}
+
+	// No fire sound for SendFireMsg to play: the first misc one (what the animation would key)
+	if(!m_pBarrel->szFireSound[0] && m_pBarrel->szMiscSounds[0][0])
+	{
+		g_pClientSoundMgr->PlaySoundLocal(m_pBarrel->szMiscSounds[0], SOUNDPRIORITY_PLAYER_HIGH);
+
+		HMESSAGEWRITE hWrite = g_pInterface->StartMessage(MID_WEAPON_SOUND);
+		g_pInterface->WriteToMessageByte(hWrite, WMKS_MISC0);
+		g_pInterface->WriteToMessageByte(hWrite, m_nWeaponId);
+		g_pInterface->WriteToMessageByte(hWrite, m_nBarrelId);
+		g_pInterface->EndMessage2(hWrite, MESSAGE_NAGGLEFAST);
+	}
+
+	// Others (multiplayer) see the third-person melee animation, as with the fire animation
+	HMESSAGEWRITE hMessage = g_pLTClient->StartMessage(MID_PLAYER_CLIENTMSG);
+	g_pLTClient->WriteToMessageByte(hMessage, CP_WEAPON_STATUS);
+	g_pLTClient->WriteToMessageByte(hMessage, WS_MELEE);
+	g_pLTClient->EndMessage(hMessage);
+
+	m_bFire = LTTRUE;
+	return LTTRUE;
 }
 
 

@@ -61,6 +61,12 @@ Stereo (option 2)
   weapon chooser; the highlighted weapon is selected 0.6 s after the last push, or at once with the trigger). Presses go to
   CGameClientShell::OnCommandOn/Off like keys (VRMgr::UpdateButtons); held fire/altfire/jump/crouch also set
   the control flags in PlayerMovement::Update.
+  Swing attacks (avp2xr.ini SwingAttack, SwingSpeed): with a melee weapon out (WEAPON::bMelee, or the knife,
+  wristblades, spear, claws by name), a hand moving faster than SwingSpeed m/s in tracking space hits at once
+  (VRMgr::UpdateSwing -> CWeaponModel::RequestSwingAttack/StartSwingAttack): m_bFire is set without the fire
+  animation, so SendFireMsg sends the hit and plays the barrel's fire sound (misc sound 0 if it has none).
+  At most one swing hit per 0.35 s. The right hand, and an Alien's left. It must slow below half that to swing again.
+  The trigger still plays the animated attack.
   Weapon model (VR): stays a really-close view model, placed per eye at 1/VRGunScale of the distance to the
   right controller, which looks the same as full size there but keeps the game's view-model lighting
   (VRGunMode 0 = scaled-up world object instead; VRMgr::PlaceWeapon/PlaceWeaponForEye). The model's right palm goes on the right

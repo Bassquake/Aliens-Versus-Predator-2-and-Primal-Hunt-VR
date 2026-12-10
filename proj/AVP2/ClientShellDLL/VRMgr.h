@@ -235,6 +235,7 @@ class VRMgr
 		static void	WeaponPoseNodeControl(HOBJECT hObj, HMODELNODE hNode, LTMatrix *pGlobalMat, void *pUserData);
 		static void	ArmCopyNodeControl(HOBJECT hObj, HMODELNODE hNode, LTMatrix *pGlobalMat, void *pUserData);
 		void		UpdateButtons();
+		void		UpdateSwing(LTBOOL bLeftOnGun);
 		void		UpdateMenus();
 		void		LeaveMenus();
 		void		PressKey(int nKey);
@@ -420,6 +421,13 @@ class VRMgr
 		LTBOOL			m_bReloadBack;			// ...the hand is at the lower back now
 		uint32			m_nReloadArmed;			// ...it's been there: the gun reloads if it gets there before this
 		uint32			m_nReloadUntil;			// ...Reload is held till then (GetTickCount, 0 = not)
+		LTBOOL			m_bSwingAttack;			// avp2xr.ini SwingAttack: a fast swing of a melee hand attacks
+		LTFLOAT			m_fSwingSpeed;			// ...avp2xr.ini SwingSpeed: how fast (m/s) counts as a swing
+		LTBOOL			m_bSwingSample[2];		// ...per hand (0 right, 1 left): m_vSwingLast is set
+		LTVector		m_vSwingLast[2];		// ...the hand's last tracking-space position (metres)
+		__int64			m_nSwingTime[2];		// ...when it was there (QueryPerformanceCounter)
+		LTBOOL			m_bSwingFast[2];		// ...it's swinging now (slows below a lower speed to swing again)
+		int				m_nSwingRecenter;		// ...recenterCount at the last sample: a recenter jumps the poses
 		char			m_szIni[MAX_PATH];		// avp2xr.ini, read again for [LeftHand] on each weapon change
 		LTVector		m_vArmOffset;			// this weapon's left hand offset and angle ([LeftHand] or the defaults)
 		LTRotation		m_rArmAngle;

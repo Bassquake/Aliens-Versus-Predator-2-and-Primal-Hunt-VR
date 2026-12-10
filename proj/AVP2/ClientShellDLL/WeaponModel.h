@@ -88,6 +88,10 @@ class CWeaponModel
 
 		LTVector GetWeaponOffset();
 		LTVector GetMuzzleOffset();
+
+		// VR swing attacks: a melee hit (and its fire sound) on the next update, without the
+		// fire animation. Ignored while the weapon is busy or too soon after the last one.
+		void RequestSwingAttack() { m_bSwingRequest = LTTRUE; }
 #ifdef AVP2_PRIMAL_HUNT
 		int GetMuzzleSide() const { return m_nMuzzleSide; }
 		void SetDualFireSide(int nSide) { m_nDualFireSide = nSide; }	// -1: shots take turns
@@ -303,6 +307,9 @@ class CWeaponModel
 
 		LTFLOAT		m_fNextIdleTime;
 		LTBOOL		m_bFire;
+		LTBOOL		m_bSwingRequest;	// RequestSwingAttack: hit on the next update
+		LTFLOAT		m_fNextSwingTime;	// ...not before this (client time)
+		LTBOOL		StartSwingAttack();
 
 		WeaponState m_eState;			// What are we currently doing
 		WeaponState	m_eLastWeaponState;

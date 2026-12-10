@@ -88,6 +88,15 @@ static VarTrack		g_vtVRFlashForward;
 #define VR_RELOAD_REACH			0.25f
 #define VR_RELOAD_WINDOW_MS		3000
 
+// Swinging a melee weapon (knife, wristblades, claws...; avp2xr.ini SwingAttack) attacks: a hand moving
+// faster than SwingSpeed (m/s, tracking space, so walking or turning in the game doesn't count) hits at
+// once, with the fire sound but no fire animation (CWeaponModel::RequestSwingAttack). It must slow below
+// VR_SWING_RELEASE of that speed to swing again. The right hand swings; an Alien's left claw too.
+// Samples further apart than VR_SWING_MAX_DT are skipped.
+#define VR_SWING_SPEED			2.5f
+#define VR_SWING_RELEASE		0.5f
+#define VR_SWING_MAX_DT			0.1
+
 // The hacking device's plug: seconds to go onto the panel it hacks and back, and how far its tip is
 // past its last node along the cable (model units, from the model: the node stays that far out)
 #define VR_HACK_ATTACH_TIME		0.15f
@@ -653,6 +662,14 @@ VRMgr::VRMgr()
 	m_bReloadGesture = LTTRUE;
 	m_bReloadBack = LTFALSE;
 	m_nReloadArmed = m_nReloadUntil = 0;
+	m_bSwingAttack = LTTRUE;
+	m_fSwingSpeed = VR_SWING_SPEED;
+	m_bSwingSample[0] = m_bSwingSample[1] = LTFALSE;
+	m_vSwingLast[0].Init();
+	m_vSwingLast[1].Init();
+	m_nSwingTime[0] = m_nSwingTime[1] = 0;
+	m_bSwingFast[0] = m_bSwingFast[1] = LTFALSE;
+	m_nSwingRecenter = 0;
 	m_bHackModel = m_bHackCable = LTFALSE;
 	m_nHackLink = -1;
 	m_bHackTarget = LTFALSE;
@@ -983,6 +1000,13 @@ LTBOOL VRMgr::FindApi()
 				GetPrivateProfileStringA("VR", "ReloadGesture", "yes", szValue, sizeof(szValue), szIni);
 				m_bReloadGesture = !szValue[0] || !strchr("nN0fF", szValue[0]);
 				VRLog("Settings: ShoulderHack=%s ReloadGesture=%s", m_bShoulderHack ? "yes" : "no", m_bReloadGesture ? "yes" : "no");
+				GetPrivateProfileStringA("VR", "SwingAttack", "yes", szValue, sizeof(szValue), szIni);
+				m_bSwingAttack = !szValue[0] || !strchr("nN0fF", szValue[0]);
+				GetPrivateProfileStringA("VR", "SwingSpeed", "", szValue, sizeof(szValue), szIni);
+				m_fSwingSpeed = szValue[0] ? (LTFLOAT)atof(szValue) : VR_SWING_SPEED;
+				if(m_fSwingSpeed < 0.5f)
+					m_fSwingSpeed = 0.5f;
+				VRLog("Settings: SwingAttack=%s SwingSpeed=%.2f m/s", m_bSwingAttack ? "yes" : "no", m_fSwingSpeed);
 				strncpy(m_szIni, szIni, sizeof(m_szIni) - 1);
 				m_szIni[sizeof(m_szIni) - 1] = 0;
 				VRLog("Settings: LeftArm=%s LeftHandMatch=%s LeftHandForward=%.1f LeftHandUp=%.1f LeftHandRight=%.1f (cm) "
@@ -1397,6 +1421,81 @@ static const struct { unsigned int nButton; int nCommand; } s_ButtonCommands[] =
 	{ AVP2XR_BTN_SHOULDERLAMP,	COMMAND_ID_SHOULDERLAMP },	// toggles on press, humans (Marines) only
 };
 
+// Melee weapons: the weapons bute's Melee flag, or by name in case a weapon lacks it
+static LTBOOL IsMeleeWeapon(const WEAPON *pWeapon)
+{
+	static const char *s_szMelee[] = { "Knife", "Wristblades", "Spear", "Claws", "Claws_Runner", "Claws_Predalien",
+		"Claws_Praetorian", "ClawsQueen", "Tear", "Tear_Predalien", "Tail", "Queen_tail" };
+	if(!pWeapon)
+		return LTFALSE;
+	if(pWeapon->bMelee)
+		return LTTRUE;
+	for(int i = 0; i < sizeof(s_szMelee) / sizeof(s_szMelee[0]); i++)
+		if(!stricmp(pWeapon->szName, s_szMelee[i]))
+			return LTTRUE;
+	return LTFALSE;
+}
+
+void VRMgr::UpdateSwing(LTBOOL bLeftOnGun)
+{
+	CWeaponModel *pWeaponModel = g_pGameClientShell->GetWeaponModel();
+	LTBOOL bActive = m_bSwingAttack && m_bLastFramePlayerView && m_bLastFrameInput && !m_bAdjusting &&
+					 g_pGameClientShell->GetInterfaceMgr()->GetGameState() == GS_PLAYING &&
+					 g_pGameClientShell->GetPlayerStats()->GetHealthCount() > 0 &&
+					 pWeaponModel && IsMeleeWeapon(pWeaponModel->GetWeapon());
+
+	// A recenter moves the tracking space under the hands: start again
+	if(m_bLastFrameInput && m_Input.recenterCount != m_nSwingRecenter)
+	{
+		m_nSwingRecenter = m_Input.recenterCount;
+		m_bSwingSample[0] = m_bSwingSample[1] = LTFALSE;
+	}
+
+	LARGE_INTEGER nNow, nFreq;
+	QueryPerformanceCounter(&nNow);
+	QueryPerformanceFrequency(&nFreq);
+
+	for(int nHand = 0; nHand < 2; nHand++)
+	{
+		// The left hand only for an Alien (claws on both), and not while it holds the gun
+		LTBOOL bTracked = nHand == 0 ? m_Input.aimValid :
+			(m_Input.offValid && !bLeftOnGun && IsAlien(g_pGameClientShell->GetPlayerStats()->GetButeSet()));
+		if(!bActive || !bTracked)
+		{
+			m_bSwingSample[nHand] = m_bSwingFast[nHand] = LTFALSE;
+			continue;
+		}
+
+		const float *p = nHand == 0 ? m_Input.aimPosition : m_Input.offPosition;
+		LTVector vPos(p[0], p[1], p[2]);
+		if(!m_bSwingSample[nHand])
+		{
+			m_vSwingLast[nHand] = vPos;
+			m_nSwingTime[nHand] = nNow.QuadPart;
+			m_bSwingSample[nHand] = LTTRUE;
+			continue;
+		}
+
+		// Only new poses count (the input may not change every game frame)
+		if((vPos - m_vSwingLast[nHand]).MagSqr() < 1e-10f)
+			continue;
+		double fDt = (double)(nNow.QuadPart - m_nSwingTime[nHand]) / (double)nFreq.QuadPart;
+		LTFLOAT fSpeed = (fDt > 0.001 && fDt < VR_SWING_MAX_DT) ? (LTFLOAT)((vPos - m_vSwingLast[nHand]).Mag() / fDt) : 0.0f;
+		m_vSwingLast[nHand] = vPos;
+		m_nSwingTime[nHand] = nNow.QuadPart;
+
+		if(!m_bSwingFast[nHand] && fSpeed > m_fSwingSpeed)
+		{
+			m_bSwingFast[nHand] = LTTRUE;
+			pWeaponModel->RequestSwingAttack();
+			VRLog("Swing: %s hand at %.2f m/s: attacking with %s", nHand == 0 ? "right" : "left", fSpeed,
+				pWeaponModel->GetWeapon()->szName);
+		}
+		else if(m_bSwingFast[nHand] && fSpeed < m_fSwingSpeed * VR_SWING_RELEASE)
+			m_bSwingFast[nHand] = LTFALSE;
+	}
+}
+
 void VRMgr::UpdateButtons()
 {
 	// Everything counts as released once controller input stops (menus, flat screen). Buttons
@@ -1523,6 +1622,8 @@ void VRMgr::UpdateButtons()
 		else
 			m_nReloadUntil = 0;
 	}
+
+	UpdateSwing(bLeftOnGun);
 
 	m_nIgnoreButtons &= nNow;
 	nNow &= ~m_nIgnoreButtons;
