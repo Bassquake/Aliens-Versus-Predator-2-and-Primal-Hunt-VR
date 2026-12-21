@@ -13,6 +13,7 @@
 #include "GameClientShell.h"
 #include "ModelButeMgr.h"
 #include "ProfileMgr.h"
+#include "VRUpdateCheck.h"
 
 extern CGameClientShell* g_pGameClientShell;
 
@@ -184,6 +185,19 @@ void CFolderMain::OnFocus(LTBOOL bFocus)
 				g_pLTClient->FreeString(hString);
 			}
 		}
+
+		// VR: a newer release of the VR mod is out (VRUpdateCheck); said once a session, and the
+		// line under the menu keeps saying it
+		if(VRUpdate_TakePopup())
+		{
+			char szMsg[256];
+			_snprintf(szMsg, sizeof(szMsg) - 1, "VR mod update available: v%s (you have v%s). Get it from the Releases page on GitHub.",
+				VRUpdate_GetNewVersion(), AVP2VR_VERSION);
+			szMsg[sizeof(szMsg) - 1] = 0;
+			HSTRING hString = g_pLTClient->CreateString(szMsg);
+			g_pInterfaceMgr->ShowMessageBox(hString, LTMB_OK, LTNULL, LTNULL, LTFALSE);
+			g_pLTClient->FreeString(hString);
+		}
 	}
 
 	CBaseFolder::OnFocus(bFocus);
@@ -303,6 +317,17 @@ LTBOOL   CFolderMain::Render(HSURFACE hDestSurf)
 		{
 			pFont->Draw(m_BuildVersion, hDestSurf, m_BuildPos.x + g_pInterfaceResMgr->GetXOffset(), 
 				m_BuildPos.y + g_pInterfaceResMgr->GetYOffset(), LTF_JUSTIFY_RIGHT, kGray);
+
+			// VR: a newer release of the VR mod is out, above the version line
+			if(const char *szNew = VRUpdate_GetNewVersion())
+			{
+				char szLine[256];
+				_snprintf(szLine, sizeof(szLine) - 1, "VR mod update v%s available: %s", szNew, AVP2VR_RELEASES_URL);
+				szLine[sizeof(szLine) - 1] = 0;
+				pFont->Draw(szLine, hDestSurf, m_BuildPos.x + g_pInterfaceResMgr->GetXOffset(),
+					m_BuildPos.y + g_pInterfaceResMgr->GetYOffset() - pFont->GetHeight() - 2, LTF_JUSTIFY_RIGHT,
+					SETRGB(255, 200, 0));
+			}
 		}
 
         return LTTRUE;

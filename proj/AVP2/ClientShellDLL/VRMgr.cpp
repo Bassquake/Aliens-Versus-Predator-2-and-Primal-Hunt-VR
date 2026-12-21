@@ -16,6 +16,7 @@
 #include "ClientButeMgr.h"
 #include "CrosshairMgr.h"
 #include "CharacterFuncs.h"
+#include "VRUpdateCheck.h"
 #include <math.h>
 #include <stdarg.h>
 #include <psapi.h>
@@ -890,6 +891,13 @@ LTBOOL VRMgr::FindApi()
 				GetPrivateProfileStringA("VR", "AdjustHandsLive", "no", szValue, sizeof(szValue), szIni);
 				m_bAdjustLive = szValue[0] && !strchr("nN0fF", szValue[0]);
 				VRLog("Settings: AdjustHandsLive=%s", m_bAdjustLive ? "yes" : "no");
+
+				// Ask GitHub whether a newer release is out, for the main menu to say so
+				GetPrivateProfileStringA("VR", "UpdateCheck", "yes", szValue, sizeof(szValue), szIni);
+				LTBOOL bUpdateCheck = !szValue[0] || !strchr("nN0fF", szValue[0]);
+				VRLog("Settings: UpdateCheck=%s (this is version %s)", bUpdateCheck ? "yes" : "no", AVP2VR_VERSION);
+				if(bUpdateCheck)
+					VRUpdate_Start();
 
 				// The logo videos at startup: the game's own NoMovies switch (checked before each video,
 				// which starts after the splash screen, so this is set in time)

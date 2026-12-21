@@ -67,6 +67,10 @@ Stereo (option 2)
   animation, so SendFireMsg sends the hit and plays the barrel's fire sound (misc sound 0 if it has none).
   At most one swing hit per 0.35 s. The right hand, and an Alien's left. It must slow below half that to swing again.
   The trigger still plays the animated attack.
+  Update check (avp2xr.ini UpdateCheck): when the settings are read, VRUpdate_Start (VRUpdateCheck.cpp) asks
+  the GitHub API for the latest release on a thread (WinINet, 8 s timeouts) and compares its tag_name with
+  AVP2VR_VERSION in VRUpdateCheck.h -- raise that to the new tag when making a release. If newer, the
+  main menu (CFolderMain) shows a message box once per session and a line above the version number.
   Weapon model (VR): stays a really-close view model, placed per eye at 1/VRGunScale of the distance to the
   right controller, which looks the same as full size there but keeps the game's view-model lighting
   (VRGunMode 0 = scaled-up world object instead; VRMgr::PlaceWeapon/PlaceWeaponForEye). The model's right palm goes on the right
